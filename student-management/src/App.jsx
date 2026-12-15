@@ -1,46 +1,50 @@
 
 import { useEffect, useState } from 'react';
+import API from './api';
 import './App.css';
 
 function App() {
-  const [students, setStudents] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('students')) || [];
-    } catch {
-      return [];
-    }
-  });
-
+  const [students, setStudents] = useState([]);
   const [form, setForm] = useState({
     name: '',
     email: '',
-    phone: '',
-    department: '',
-    year: ''
+    course: '',
+    age: ''
   });
-
   const [search, setSearch] = useState('');
   const [editId, setEditId] = useState(null);
   const [message, setMessage] = useState('');
 
+  // Fetch students from MySQL API
+  const fetchStudents = async () => {
+    try {
+      const response = await API.get('/students');
+      setStudents(response.data);
+    } catch (error) {
+      setMessage('Unable to load students. Check backend server.');
+      console.error(error);
+    }
+  };
+
   useEffect(() => {
-    localStorage.setItem('students', JSON.stringify(students));
-  }, [students]);
+    fetchStudents();
+  }, []);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
+  const resetForm = () => {
+    setForm({ name: '', email: '', course: '', age: '' });
+    setEditId(null);
+  };
+
+  // Register or update student
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (
-      !form.name.trim() ||
-      !form.email.trim() ||
-      !form.phone.trim() ||
-      !form.department ||
-      !form.year
-    ) {
+    if (!form.name.trim() || !form.email.trim() ||
+        !form.course.trim() || !form.age) {
       setMessage('Please fill in all fields.');
       return;
     }
@@ -50,51 +54,63 @@ function App() {
       return;
     }
 
-    if (!/^\d{10}$/.test(form.phone)) {
-      setMessage('Phone number must contain 10 digits.');
+    if (!Number.isInteger(Number(form.age)) || Number(form.age) < 1) {
+      setMessage('Please enter a valid age.');
       return;
     }
 
-    if (editId !== null) {
-      setStudents(students.map((student) =>
-        student.id === editId ? { ...form, id: editId } : student
-      ));
-      setMessage('Student updated successfully!');
-      setEditId(null);
-    } else {
-      setStudents([...students, { ...form, id: Date.now() }]);
-      setMessage('Student registered successfully!');
-    }
+    const studentData = {
+      name: form.name.trim(),
+      email: form.email.trim(),
+      course: form.course.trim(),
+      age: Number(form.age)
+    };
 
-    setForm({
-      name: '',
-      email: '',
-      phone: '',
-      department: '',
-      year: ''
-    });
+    try {
+      if (editId !== null) {
+        await API.put(`/students/${editId}`, studentData);
+        setMessage('Student updated successfully!');
+      } else {
+        await API.post('/students', studentData);
+        setMessage('Student registered successfully!');
+      }
+
+      resetForm();
+      await fetchStudents();
+    } catch (error) {
+      setMessage(error.response?.data?.message || 'Operation failed. Check your data.');
+      console.error(error);
+    }
   };
 
+  // Edit student
   const handleEdit = (student) => {
     setForm({
       name: student.name,
       email: student.email,
-      phone: student.phone,
-      department: student.department,
-      year: student.year
+      course: student.course,
+      age: String(student.age)
     });
     setEditId(student.id);
     setMessage('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDelete = (id) => {
+  // Delete student
+  const handleDelete = async (id) => {
     if (window.confirm('Are you sure you want to delete this student?')) {
-      setStudents(students.filter((student) => student.id !== id));
-      setMessage('Student deleted successfully!');
+      try {
+        await API.delete(`/students/${id}`);
+        setMessage('Student deleted successfully!');
+        await fetchStudents();
+      } catch (error) {
+        setMessage('Unable to delete student.');
+        console.error(error);
+      }
     }
   };
 
+  // Search students
   const filteredStudents = students.filter((student) =>
     student.name.toLowerCase().includes(search.toLowerCase()) ||
     student.email.toLowerCase().includes(search.toLowerCase())
@@ -129,37 +145,20 @@ function App() {
               />
 
               <input
-                name="phone"
-                type="tel"
-                placeholder="10-digit Phone Number"
-                value={form.phone}
+                name="course"
+                placeholder="Course"
+                value={form.course}
                 onChange={handleChange}
               />
 
-              <select
-                name="department"
-                value={form.department}
+              <input
+                name="age"
+                type="number"
+                min="1"
+                placeholder="Age"
+                value={form.age}
                 onChange={handleChange}
-              >
-                <option value="">Select Department</option>
-                <option value="Computer Science">Computer Science</option>
-                <option value="Cyber Security">Cyber Security</option>
-                <option value="Information Technology">Information Technology</option>
-                <option value="Electronics">Electronics</option>
-                <option value="Mechanical">Mechanical</option>
-              </select>
-
-              <select
-                name="year"
-                value={form.year}
-                onChange={handleChange}
-              >
-                <option value="">Select Year</option>
-                <option value="1st Year">1st Year</option>
-                <option value="2nd Year">2nd Year</option>
-                <option value="3rd Year">3rd Year</option>
-                <option value="4th Year">4th Year</option>
-              </select>
+              />
             </div>
 
             <button type="submit" className="primary-btn">
@@ -171,14 +170,8 @@ function App() {
                 type="button"
                 className="cancel-btn"
                 onClick={() => {
-                  setEditId(null);
-                  setForm({
-                    name: '',
-                    email: '',
-                    phone: '',
-                    department: '',
-                    year: ''
-                  });
+                  resetForm();
+                  setMessage('');
                 }}
               >
                 Cancel
@@ -205,9 +198,8 @@ function App() {
                 <tr>
                   <th>Name</th>
                   <th>Email</th>
-                  <th>Phone</th>
-                  <th>Department</th>
-                  <th>Year</th>
+                  <th>Course</th>
+                  <th>Age</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -218,9 +210,8 @@ function App() {
                     <tr key={student.id}>
                       <td>{student.name}</td>
                       <td>{student.email}</td>
-                      <td>{student.phone}</td>
-                      <td>{student.department}</td>
-                      <td>{student.year}</td>
+                      <td>{student.course}</td>
+                      <td>{student.age}</td>
                       <td>
                         <button
                           className="edit-btn"
@@ -240,7 +231,7 @@ function App() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="6" className="empty">
+                    <td colSpan="5" className="empty">
                       No student records found.
                     </td>
                   </tr>
